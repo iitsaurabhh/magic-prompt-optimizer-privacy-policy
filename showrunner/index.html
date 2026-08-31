@@ -1,0 +1,1128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShowRunner — Live Production Control</title>
+<style>
+  :root{
+    --bg:#0d0f13; --panel:#151920; --panel2:#1c222c; --line:#2a3240;
+    --txt:#e8edf5; --dim:#8b97a8; --faint:#5c6779;
+    --preview:#25c268; --program:#ef3b3b; --amber:#f0a020; --blue:#3d8ef7;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--txt); overflow:hidden;
+    font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    display:flex; flex-direction:column;
+  }
+  button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);
+    border-radius:7px;padding:7px 12px;cursor:pointer}
+  button:hover{background:#232b37;border-color:#3a4557}
+  button:active{transform:translateY(1px)}
+  button:disabled{opacity:.35;cursor:not-allowed}
+  input,select,textarea{font:inherit;color:inherit;background:#0b0e13;border:1px solid var(--line);
+    border-radius:7px;padding:7px 10px;width:100%}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--blue)}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+  /* ---------- header ---------- */
+  header{
+    display:flex;align-items:center;gap:10px;padding:9px 14px;
+    background:var(--panel);border-bottom:1px solid var(--line);flex-shrink:0
+  }
+  .brand{font-weight:700;letter-spacing:.02em;margin-right:4px}
+  .brand span{color:var(--faint);font-weight:500}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--faint);flex-shrink:0}
+  .dot.on{background:var(--preview);box-shadow:0 0 8px var(--preview)}
+  .status{display:flex;align-items:center;gap:7px;color:var(--dim);
+    background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 11px}
+  .spacer{flex:1}
+  #blackoutBtn{
+    font-weight:700;letter-spacing:.06em;padding:9px 22px;
+    background:#2a1416;border-color:#5e2429;color:#ff8b8b
+  }
+  #blackoutBtn.armed{background:var(--program);border-color:#ff6b6b;color:#fff;
+    animation:pulse 1.1s ease-in-out infinite}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,59,59,.6)}50%{box-shadow:0 0 0 9px rgba(239,59,59,0)}}
+  #clock{font-family:ui-monospace,Menlo,monospace;color:var(--dim);min-width:74px;text-align:right}
+
+  /* ---------- layout ---------- */
+  main{flex:1;display:grid;grid-template-columns:340px 1fr;min-height:0}
+  .col{display:flex;flex-direction:column;min-height:0;min-width:0}
+  #cuePane{border-right:1px solid var(--line);background:var(--panel)}
+  .paneHead{display:flex;align-items:center;gap:8px;padding:10px 12px;
+    border-bottom:1px solid var(--line);flex-shrink:0}
+  .paneHead h2{margin:0;font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
+
+  #cueList{flex:1;overflow-y:auto;padding:8px}
+  .cue{display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:8px;
+    border:1px solid transparent;cursor:pointer;margin-bottom:3px;position:relative}
+  .cue:hover{background:#1a202a}
+  .cue.preview{border-color:var(--preview);background:rgba(37,194,104,.09)}
+  .cue.program{border-color:var(--program);background:rgba(239,59,59,.11)}
+  .cue.preview.program{border-color:var(--amber);background:rgba(240,160,32,.12)}
+  .cue .num{width:20px;text-align:right;color:var(--faint);font-family:ui-monospace,Menlo,monospace;
+    font-size:12px;flex-shrink:0}
+  .cue .kind{width:26px;text-align:center;flex-shrink:0;font-size:15px}
+  .cue .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cue .name small{display:block;color:var(--faint);font-size:11px}
+  .cue .tags{display:flex;gap:4px;flex-shrink:0}
+  .tag{font-size:9px;letter-spacing:.06em;padding:2px 5px;border-radius:4px;
+    background:#0b0e13;border:1px solid var(--line);color:var(--dim)}
+  .tag.duck{color:var(--amber);border-color:#4a3a18}
+  .cueTools{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;
+    padding:9px 12px;border-top:1px solid var(--line)}
+  .cueTools button{min-width:0;font-size:12px;padding:7px 4px;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .empty{color:var(--faint);text-align:center;padding:36px 20px;line-height:1.7}
+
+  /* ---------- stage ---------- */
+  #stagePane{background:var(--bg)}
+  .decks{flex:1;display:grid;grid-template-columns:1fr 118px 1fr;gap:0;
+    align-items:stretch;padding:14px;min-height:0}
+  .deck{display:flex;flex-direction:column;min-height:0;min-width:0}
+  .deckLabel{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.13em;
+    text-transform:uppercase;margin-bottom:8px;font-weight:700}
+  .deckLabel .pip{width:8px;height:8px;border-radius:2px}
+  .pv .deckLabel{color:var(--preview)} .pv .pip{background:var(--preview)}
+  .pg .deckLabel{color:var(--program)} .pg .pip{background:var(--program)}
+  .screen{flex:1;min-height:0;border-radius:10px;border:2px solid var(--line);
+    background:#000;overflow:hidden;position:relative;display:flex;align-items:center;justify-content:center}
+  .pv .screen{border-color:rgba(37,194,104,.5)}
+  .pg .screen{border-color:rgba(239,59,59,.55)}
+  .screen img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+  .screen video{width:100%;height:100%;object-fit:contain;background:#000}
+  .screen .txtSlide{padding:6% 8%;text-align:center;width:100%}
+  .screen .txtSlide .t1{font-size:clamp(15px,3.6vw,42px);font-weight:800;line-height:1.15;
+    letter-spacing:-.015em;overflow-wrap:anywhere}
+  .screen .txtSlide .t2{font-size:clamp(11px,1.9vw,22px);color:#b9c4d2;margin-top:.6em;
+    line-height:1.35;overflow-wrap:anywhere}
+  .screen .ph{color:#3a4352;font-size:13px;letter-spacing:.1em;text-transform:uppercase}
+  .screen .blk{position:absolute;inset:0;background:#000;display:flex;align-items:center;
+    justify-content:center;color:#5c2020;font-size:13px;letter-spacing:.28em;font-weight:800}
+  .deckFoot{margin-top:8px;color:var(--dim);font-size:12px;height:19px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+
+  .goCol{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 6px}
+  #goBtn{width:100%;padding:22px 0;font-size:19px;font-weight:800;letter-spacing:.1em;
+    background:linear-gradient(180deg,#2ad06f,#18a355);border-color:#38e07d;color:#04250f;
+    border-radius:11px;box-shadow:0 4px 0 #0f6b37}
+  #goBtn:hover{background:linear-gradient(180deg,#38e07d,#1cb45f)}
+  #goBtn:active{box-shadow:0 1px 0 #0f6b37;transform:translateY(3px)}
+  .goHint{font-size:10px;color:var(--faint);text-align:center;letter-spacing:.06em}
+  .goCol .mini{width:100%;font-size:12px;padding:7px 4px}
+
+  /* ---------- audio ---------- */
+  footer{background:var(--panel);border-top:1px solid var(--line);flex-shrink:0;
+    display:grid;grid-template-columns:1.25fr 1fr 190px}
+  .strip{padding:11px 14px;border-right:1px solid var(--line);min-width:0}
+  .strip:last-child{border-right:none}
+  .stripHead{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+  .stripHead h3{margin:0;font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
+  .lamp{width:7px;height:7px;border-radius:50%;background:#33415a;flex-shrink:0}
+  .lamp.live{background:var(--preview);box-shadow:0 0 7px var(--preview)}
+  .row{display:flex;gap:7px;align-items:center;margin-bottom:8px}
+  .row:last-child{margin-bottom:0}
+  .now{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    color:var(--dim);font-size:12px}
+  .fader{-webkit-appearance:none;appearance:none;height:24px;background:transparent;
+    padding:0;border:none;flex:1;cursor:pointer}
+  .fader::-webkit-slider-runnable-track{height:5px;border-radius:3px;background:#0b0e13;border:1px solid var(--line)}
+  .fader::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:22px;border-radius:4px;
+    border:1px solid #67738a}
+  .vol{width:34px;text-align:right;font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--dim)}
+  .tc{width:76px;flex-shrink:0;text-align:center;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+  .trk{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--faint);flex-shrink:0}
+  .strip button{padding:6px 11px;font-size:13px}
+  #ytHost{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;top:0}
+
+  /* ---------- modal ---------- */
+  .modal{position:fixed;inset:0;background:rgba(5,7,10,.78);display:flex;align-items:center;
+    justify-content:center;z-index:60;padding:20px;backdrop-filter:blur(3px)}
+  .modal[hidden]{display:none}
+  .sheet{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:20px;
+    width:100%;max-width:520px;max-height:86vh;overflow-y:auto;box-shadow:0 22px 60px rgba(0,0,0,.6)}
+  .sheet h3{margin:0 0 4px;font-size:16px}
+  .sheet .sub{color:var(--dim);font-size:12.5px;margin-bottom:16px}
+  .field{margin-bottom:13px}
+  .field label{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--dim);margin-bottom:5px}
+  .check{display:flex;align-items:center;gap:9px;cursor:pointer;color:var(--dim);font-size:13px}
+  .check input{width:auto;accent-color:var(--blue)}
+  .sheetFoot{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+  .sheetFoot .primary{background:var(--blue);border-color:#5aa0ff;color:#fff;font-weight:600}
+  kbd{background:#0b0e13;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;
+    padding:1.5px 6px;font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:var(--txt)}
+  .keys{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center;font-size:13px}
+  .keys div:nth-child(even){color:var(--dim)}
+  #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#222b38;
+    border:1px solid var(--line);border-radius:9px;padding:10px 18px;z-index:80;
+    box-shadow:0 8px 26px rgba(0,0,0,.5);transition:opacity .25s,transform .25s}
+  #toast[hidden]{display:none}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">ShowRunner <span>· live control</span></div>
+  <div class="status"><span class="dot" id="outDot"></span><span id="outText">Output closed</span></div>
+  <button id="openOutBtn">Open Output</button>
+  <button id="fsBtn" disabled>Fullscreen Output</button>
+  <div class="spacer"></div>
+  <button id="helpBtn">Shortcuts</button>
+  <button id="saveBtn">Save Show</button>
+  <button id="loadBtn">Load Show</button>
+  <button id="blackoutBtn">BLACKOUT</button>
+  <div id="clock">--:--:--</div>
+</header>
+
+<main>
+  <section class="col" id="cuePane">
+    <div class="paneHead">
+      <h2>Cue List</h2><div class="spacer"></div>
+      <span class="mono" style="color:var(--faint);font-size:11px" id="cueCount">0 cues</span>
+    </div>
+    <div id="cueList"></div>
+    <div class="cueTools">
+      <button data-add="image">+ Image</button>
+      <button data-add="video">+ Video</button>
+      <button data-add="text">+ Text</button>
+      <button data-add="black">+ Black</button>
+      <button id="editCueBtn">Edit</button>
+      <button id="upBtn">↑</button>
+      <button id="downBtn">↓</button>
+      <button id="delBtn">Delete</button>
+    </div>
+  </section>
+
+  <section class="col" id="stagePane">
+    <div class="decks">
+      <div class="deck pv">
+        <div class="deckLabel"><span class="pip"></span>Preview — only you see this</div>
+        <div class="screen" id="pvScreen"><div class="ph">no cue selected</div></div>
+        <div class="deckFoot" id="pvFoot">—</div>
+      </div>
+      <div class="goCol">
+        <button id="goBtn">GO</button>
+        <div class="goHint">SPACE or ENTER</div>
+        <button class="mini" id="pgClearBtn">Clear Program</button>
+        <button class="mini" id="pvNextBtn">Preview Next</button>
+      </div>
+      <div class="deck pg">
+        <div class="deckLabel"><span class="pip"></span>Program — on the projector</div>
+        <div class="screen" id="pgScreen"><div class="ph">output is black</div></div>
+        <div class="deckFoot" id="pgFoot">—</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="strip">
+    <div class="stripHead"><span class="lamp" id="ytLamp"></span><h3>Deck A — YouTube video or playlist (audio only, never projected)</h3></div>
+    <div class="row">
+      <input id="ytUrl" placeholder="Paste a YouTube video or playlist link">
+      <input id="ytStart" class="tc" placeholder="0:00" title="Start at — mm:ss">
+      <button id="ytLoad">Load</button>
+    </div>
+    <div class="row">
+      <button id="ytPrev" title="Previous track" disabled>⏮</button>
+      <button id="ytPlay">▶︎</button>
+      <button id="ytPause">❚❚</button>
+      <button id="ytNext" title="Next track" disabled>⏭</button>
+      <button id="ytFade">Fade Out</button>
+      <span class="trk" id="ytTrk"></span>
+      <div class="now" id="ytNow">nothing loaded</div>
+    </div>
+    <div class="row">
+      <span style="color:var(--faint);font-size:11px;width:26px">VOL</span>
+      <input type="range" class="fader" id="ytVol" min="0" max="100" value="85">
+      <span class="vol" id="ytVolTxt">85</span>
+    </div>
+  </div>
+
+  <div class="strip">
+    <div class="stripHead"><span class="lamp" id="fxLamp"></span><h3>Deck B — Local audio file</h3></div>
+    <div class="row">
+      <button id="fxPick">Choose audio file…</button>
+      <input id="fxStart" class="tc" placeholder="0:00" title="Start at — mm:ss">
+      <div class="now" id="fxNow">nothing loaded</div>
+    </div>
+    <div class="row">
+      <button id="fxPlay">▶︎</button>
+      <button id="fxPause">❚❚</button>
+      <button id="fxStop">■</button>
+      <button id="fxFade">Fade Out</button>
+    </div>
+    <div class="row">
+      <span style="color:var(--faint);font-size:11px;width:26px">VOL</span>
+      <input type="range" class="fader" id="fxVol" min="0" max="100" value="85">
+      <span class="vol" id="fxVolTxt">85</span>
+    </div>
+  </div>
+
+  <div class="strip">
+    <div class="stripHead"><h3>Master</h3></div>
+    <div class="row"><button id="panicBtn" style="width:100%">Fade Everything (F8)</button></div>
+    <div class="row"><button id="folderBtn" style="width:100%">Link Media Folder…</button></div>
+    <div class="row"><button id="audioOutBtn" style="width:100%">Audio Outputs…</button></div>
+  </div>
+</footer>
+
+<div id="ytHost"><div id="ytPlayerEl"></div></div>
+<div id="toast" hidden></div>
+
+<div class="modal" id="modal" hidden><div class="sheet" id="sheet"></div></div>
+
+<script>
+/* ============================================================================
+   ShowRunner — single-operator live show control.
+
+   Architecture note (this is the whole idea):
+   The laptop's built-in screen runs THIS page: the operator surface. A second
+   browser window — opened blank and driven directly through its DOM — is
+   dragged onto the projector and fullscreened. It renders nothing but what has
+   been taken to Program. Because the control page opened it, the two share an
+   origin and a live window handle, so no server, no websocket and no
+   BroadcastChannel are needed. It works from a double-clicked file.
+   ============================================================================ */
+
+const $  = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+const KIND = {
+  image: { icon: '🖼', label: 'Image' },
+  video: { icon: '🎬', label: 'Video' },
+  text:  { icon: '🅣', label: 'Text'  },
+  black: { icon: '⬛', label: 'Black' },
+};
+
+const S = {
+  cues: [],
+  preview: -1,          // index of cue loaded in Preview
+  program: -1,          // index of cue currently on the projector
+  blackout: false,
+  files: new Map(),     // filename -> File   (from "Link Media Folder")
+  urls:  new Map(),     // filename -> object URL (cached; created once)
+  out: null,            // the output Window
+  outDoc: null,
+  yt: null,             // YouTube player instance
+  ytReady: false,
+  sinkId: '',           // chosen output device for program video
+};
+
+/* ---------------------------------------------------------------- utilities */
+let toastTimer;
+function toast(msg, ms = 2200) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+function urlFor(name) {
+  if (!name) return null;
+  if (S.urls.has(name)) return S.urls.get(name);
+  const f = S.files.get(name);
+  if (!f) return null;
+  const u = URL.createObjectURL(f);
+  S.urls.set(name, u);
+  return u;
+}
+
+/** Register a File under its own name so cues can resolve it later. */
+function registerFile(file) {
+  S.files.set(file.name, file);
+  return file.name;
+}
+
+function pickFile(accept) {
+  return new Promise(res => {
+    const i = document.createElement('input');
+    i.type = 'file'; i.accept = accept;
+    i.onchange = () => res(i.files[0] || null);
+    i.click();
+  });
+}
+
+/* ------------------------------------------------------- the output window */
+const OUTPUT_DOC = `<!doctype html><html><head><meta charset="utf-8">
+<title>ShowRunner OUTPUT</title><style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  :fullscreen{cursor:none}
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000}
+  #img{max-width:100%;max-height:100%;object-fit:contain;display:none}
+  #vid{width:100%;height:100%;object-fit:contain;background:#000;display:none}
+  #txt{display:none;width:100%;padding:6vh 8vw;text-align:center;color:#fff;
+       font:400 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif}
+  #txt .t1{font-size:6.2vw;font-weight:800;line-height:1.12;letter-spacing:-.02em;overflow-wrap:anywhere}
+  #txt .t2{font-size:2.9vw;color:#c9d3e0;margin-top:.55em;line-height:1.3;overflow-wrap:anywhere}
+  #black{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;
+         transition:opacity .22s linear}
+  #hint{position:fixed;left:0;right:0;bottom:26px;text-align:center;color:#4a5464;
+        font:13px -apple-system,system-ui,sans-serif;letter-spacing:.04em}
+</style></head><body>
+<div id="stage">
+  <img id="img" alt="">
+  <video id="vid" playsinline></video>
+  <div id="txt"><div class="t1"></div><div class="t2"></div></div>
+</div>
+<div id="black"></div>
+<div id="hint">Drag this window onto the projector, then press <b>F</b> for fullscreen</div>
+<script>
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'f' || e.key === 'F') {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen();
+      return;
+    }
+    // Everything else is forwarded to the control surface, so the operator can
+    // drive the show even if focus has landed on the output window.
+    try { window.opener && window.opener.srKey && window.opener.srKey(e); } catch (_) {}
+  });
+  document.addEventListener('fullscreenchange', function () {
+    document.getElementById('hint').style.display = document.fullscreenElement ? 'none' : 'block';
+  });
+<\/script></body></html>`;
+
+async function openOutput() {
+  if (S.out && !S.out.closed) { S.out.focus(); return; }
+
+  let features = 'width=1280,height=720,left=80,top=80';
+  // Chrome's Window Management API can place the window on the projector for us.
+  try {
+    if (window.getScreenDetails) {
+      const d = await window.getScreenDetails();
+      const ext = d.screens.find(s => !s.isInternal) || d.screens.find(s => s !== d.currentScreen);
+      if (ext) features = `left=${ext.availLeft},top=${ext.availTop},width=${ext.availWidth},height=${ext.availHeight}`;
+    }
+  } catch (_) { /* permission denied or unsupported — fall back to manual placement */ }
+
+  const w = window.open('', 'showrunner_output', features);
+  if (!w) { toast('Your browser blocked the popup — allow popups for this page, then try again.', 4200); return; }
+
+  w.document.open();
+  w.document.write(OUTPUT_DOC);
+  w.document.close();
+
+  S.out = w; S.outDoc = w.document;
+  w.addEventListener('unload', () => setTimeout(syncOutputStatus, 120));
+  syncOutputStatus();
+  paintProgram();          // push whatever is already on Program
+  applyBlackout(true);
+  toast('Output window opened. Drag it to the projector and press F.', 4000);
+}
+
+function outAlive() { return S.out && !S.out.closed && S.outDoc; }
+
+function syncOutputStatus() {
+  const alive = outAlive();
+  $('#outDot').classList.toggle('on', alive);
+  $('#outText').textContent = alive ? 'Output live' : 'Output closed';
+  $('#fsBtn').disabled = !alive;
+  $('#openOutBtn').textContent = alive ? 'Focus Output' : 'Open Output';
+}
+setInterval(syncOutputStatus, 1000);
+
+/* ----------------------------------------------------------------- rendering
+   One renderer feeds three surfaces: the Preview panel, the Program mirror in
+   the control window, and the real output window. `live` is true only for the
+   projector, which is the single place media actually plays with sound.       */
+
+function clearSurface(el) { el.innerHTML = ''; }
+
+function renderPanel(el, cue, { mirror = false } = {}) {
+  clearSurface(el);
+  if (!cue) {
+    el.innerHTML = `<div class="ph">${mirror ? 'output is black' : 'no cue selected'}</div>`;
+    return;
+  }
+  if (cue.type === 'black') { el.innerHTML = `<div class="blk">BLACK</div>`; return; }
+
+  if (cue.type === 'text') {
+    const d = document.createElement('div');
+    d.className = 'txtSlide';
+    const a = document.createElement('div'); a.className = 't1'; a.textContent = cue.title || '';
+    const b = document.createElement('div'); b.className = 't2'; b.textContent = cue.sub || '';
+    d.append(a); if (cue.sub) d.append(b);
+    el.append(d);
+    return;
+  }
+
+  const src = urlFor(cue.file);
+  if (!src) {
+    el.innerHTML = `<div class="ph">missing file — ${cue.file || 'none'}</div>`;
+    return;
+  }
+
+  if (cue.type === 'image') {
+    const img = document.createElement('img'); img.src = src; el.append(img);
+    return;
+  }
+
+  if (cue.type === 'video') {
+    const v = document.createElement('video');
+    v.src = src; v.muted = true; v.playsInline = true; v.preload = 'auto';
+    el.append(v);
+    if (mirror) {
+      // Monitor feed: follows the projector's playhead without its own audio.
+      v.dataset.mirror = '1';
+      v.play().catch(() => {});
+    } else {
+      // Preview: park on the first frame so the operator can see what is next.
+      v.addEventListener('loadeddata', () => { try { v.currentTime = 0.05; } catch (_) {} }, { once: true });
+    }
+  }
+}
+
+function paintProgram() {
+  const cue = S.cues[S.program] || null;
+
+  renderPanel($('#pgScreen'), cue, { mirror: true });
+  $('#pgFoot').textContent = cue ? `${KIND[cue.type].label} · ${cue.name}` : '—';
+
+  if (!outAlive()) return;
+  const d = S.outDoc;
+  const img = d.getElementById('img'), vid = d.getElementById('vid'), txt = d.getElementById('txt');
+
+  // Always stop the previous video before switching, or its audio keeps playing.
+  vid.pause(); vid.removeAttribute('src'); vid.load();
+  img.style.display = 'none'; vid.style.display = 'none'; txt.style.display = 'none';
+  img.removeAttribute('src');
+
+  if (!cue || cue.type === 'black') return;
+
+  if (cue.type === 'text') {
+    txt.querySelector('.t1').textContent = cue.title || '';
+    const t2 = txt.querySelector('.t2');
+    t2.textContent = cue.sub || '';
+    t2.style.display = cue.sub ? 'block' : 'none';
+    txt.style.display = 'block';
+    return;
+  }
+
+  const src = urlFor(cue.file);
+  if (!src) { toast(`Cue "${cue.name}" has no linked file. Use “Link Media Folder…”.`, 3800); return; }
+
+  if (cue.type === 'image') { img.src = src; img.style.display = 'block'; return; }
+
+  if (cue.type === 'video') {
+    vid.src = src;
+    vid.loop = !!cue.loop;
+    vid.muted = false;
+    vid.volume = 1;
+    vid.style.display = 'block';
+    if (S.sinkId && vid.setSinkId) vid.setSinkId(S.sinkId).catch(() => {});
+    // A freshly assigned src already starts at 0; seeking before metadata is
+    // loaded throws in some browsers, so don't touch currentTime here.
+    vid.play().catch(() => toast('Click the output window once, then press GO again (browser autoplay rule).', 4200));
+  }
+}
+
+/* Keep the control-room mirror roughly in step with the projector. */
+setInterval(() => {
+  if (!outAlive()) return;
+  const live = S.outDoc.getElementById('vid');
+  const mirror = $('#pgScreen video[data-mirror]');
+  if (!live || !mirror || live.paused || !live.duration) return;
+  if (Math.abs(mirror.currentTime - live.currentTime) > 0.35) {
+    try { mirror.currentTime = live.currentTime; } catch (_) {}
+  }
+  if (mirror.paused) mirror.play().catch(() => {});
+}, 1000);
+
+function paintPreview() {
+  const cue = S.cues[S.preview] || null;
+  renderPanel($('#pvScreen'), cue);
+  $('#pvFoot').textContent = cue ? `${KIND[cue.type].label} · ${cue.name}` : '—';
+}
+
+/* -------------------------------------------------------------------- cues */
+function renderCues() {
+  const list = $('#cueList');
+  $('#cueCount').textContent = `${S.cues.length} cue${S.cues.length === 1 ? '' : 's'}`;
+
+  if (!S.cues.length) {
+    list.innerHTML = `<div class="empty">No cues yet.<br>Add a slide, a video or a text card below —<br>or load a saved show.</div>`;
+    return;
+  }
+
+  list.innerHTML = '';
+  S.cues.forEach((c, i) => {
+    const row = document.createElement('div');
+    row.className = 'cue' + (i === S.preview ? ' preview' : '') + (i === S.program ? ' program' : '');
+    row.dataset.i = i;
+
+    const missing = (c.type === 'image' || c.type === 'video') && !S.files.has(c.file);
+    row.innerHTML =
+      `<div class="num">${i + 1}</div>` +
+      `<div class="kind">${KIND[c.type].icon}</div>` +
+      `<div class="name">${escapeHtml(c.name)}${missing ? '<small>file not linked</small>' : ''}</div>` +
+      `<div class="tags">` +
+        (c.loop ? '<span class="tag">LOOP</span>' : '') +
+        (c.duck ? '<span class="tag duck">DUCK</span>' : '') +
+      `</div>`;
+
+    row.onclick = () => { S.preview = i; paintPreview(); renderCues(); };
+    row.ondblclick = () => go();
+    list.append(row);
+  });
+
+  const el = list.children[S.preview];
+  if (el) el.scrollIntoView({ block: 'nearest' });
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, m =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+function addCue(cue, { select = true } = {}) {
+  const at = S.preview >= 0 ? S.preview + 1 : S.cues.length;
+  S.cues.splice(at, 0, cue);
+  if (S.program >= at) S.program++;
+  if (select) S.preview = at;
+  renderCues(); paintPreview(); persist();
+}
+
+/* ------------------------------------------------------------------ actions */
+function go() {
+  if (S.preview < 0) { toast('Select a cue first.'); return; }
+  const cue = S.cues[S.preview];
+
+  if (cue.duck) fadeAll(1400);
+
+  S.program = S.preview;
+  paintProgram();
+
+  // Taking a cue always reveals the output. Blackout is an explicit choice.
+  if (S.blackout) setBlackout(false);
+
+  if (S.preview < S.cues.length - 1) S.preview++;
+  renderCues(); paintPreview();
+}
+
+function clearProgram() { S.program = -1; paintProgram(); renderCues(); }
+
+function setBlackout(on) {
+  S.blackout = on;
+  $('#blackoutBtn').classList.toggle('armed', on);
+  $('#blackoutBtn').textContent = on ? 'BLACK — LIVE' : 'BLACKOUT';
+  applyBlackout(false);
+}
+function applyBlackout(instant) {
+  if (!outAlive()) return;
+  const b = S.outDoc.getElementById('black');
+  b.style.transition = instant ? 'none' : 'opacity .22s linear';
+  b.style.opacity = S.blackout ? '1' : '0';
+}
+
+/* --------------------------------------------------------------- audio: YT */
+function loadYT() {
+  if (window.YT && window.YT.Player) return initYT();
+  const tag = document.createElement('script');
+  tag.src = 'https://www.youtube.com/iframe_api';
+  tag.onerror = () => toast('Could not reach YouTube — no internet? Deck A is unavailable; use Deck B.', 5000);
+  document.head.append(tag);
+  window.onYouTubeIframeAPIReady = initYT;
+}
+function initYT() {
+  S.yt = new YT.Player('ytPlayerEl', {
+    height: '180', width: '320',
+    playerVars: { controls: 0, disablekb: 1, rel: 0, playsinline: 1 },
+    events: {
+      onReady: () => { S.ytReady = true; S.yt.setVolume(+$('#ytVol').value); },
+      onStateChange: e => {
+        $('#ytLamp').classList.toggle('live', e.data === YT.PlayerState.PLAYING);
+        if (e.data === YT.PlayerState.PLAYING) {
+          const d = S.yt.getVideoData();
+          if (d && d.title) $('#ytNow').textContent = d.title;
+        }
+        ytTransport();
+      },
+      onError: () => toast('YouTube refused this video (embedding disabled, private, or region-locked).', 5000),
+    },
+  });
+}
+/** Read "13", "0:13", "1:02:30", "1m13s" or "13s" as seconds. */
+function parseTime(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 0;
+  const hms = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+  if (hms && (hms[1] || hms[2] || hms[3])) {
+    return (+(hms[1] || 0)) * 3600 + (+(hms[2] || 0)) * 60 + (+(hms[3] || 0));
+  }
+  const parts = s.split(':').map(Number);
+  if (parts.some(n => !Number.isFinite(n))) return 0;
+  return parts.reduce((a, b) => a * 60 + b, 0);
+}
+
+function fmtTime(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const m = Math.floor(sec / 60), r = sec % 60;
+  return m + ':' + String(r).padStart(2, '0');
+}
+
+/** Pull a video id, a playlist id and a start offset out of anything YouTube. */
+function ytParse(raw) {
+  const s = (raw || '').trim();
+  const out = { video: null, list: null, start: 0 };
+  if (!s) return out;
+  if (/^[\w-]{11}$/.test(s)) { out.video = s; return out; }
+
+  let u = null;
+  try { u = new URL(/^https?:/i.test(s) ? s : 'https://' + s); } catch (_) {}
+
+  if (u) {
+    out.list  = u.searchParams.get('list');
+    out.video = u.searchParams.get('v');
+    if (!out.video) {
+      const m = u.pathname.match(/\/(?:embed|shorts|live|v)\/([\w-]{11})/)
+             || (/youtu\.be$/i.test(u.hostname) && u.pathname.match(/\/([\w-]{11})/));
+      if (m) out.video = m[1];
+    }
+    const t = u.searchParams.get('t') || u.searchParams.get('start')
+           || (u.hash.match(/[#&]t=([\dhms:]+)/i) || [])[1];
+    if (t) out.start = parseTime(t);
+  } else {
+    const v = s.match(/(?:v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/);
+    if (v) out.video = v[1];
+    const l = s.match(/[?&]list=([\w-]+)/);
+    if (l) out.list = l[1];
+  }
+  return out;
+}
+
+/* ---------------------------------------------------------- audio: local fx */
+const fx = new Audio();
+fx.preload = 'auto';
+fx.addEventListener('play',  () => $('#fxLamp').classList.add('live'));
+fx.addEventListener('pause', () => $('#fxLamp').classList.remove('live'));
+fx.addEventListener('ended', () => $('#fxLamp').classList.remove('live'));
+
+/* Linear fades. Live audio should never stop abruptly unless you mean it to. */
+const fades = new Map();
+function fadeTo(key, get, set, target, ms, done) {
+  clearInterval(fades.get(key));
+  const from = get(), t0 = performance.now();
+  const id = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    set(from + (target - from) * k);
+    if (k >= 1) { clearInterval(fades.get(key)); fades.delete(key); done && done(); }
+  }, 30);
+  fades.set(key, id);
+}
+
+function fadeYT(ms = 2000) {
+  if (!S.ytReady) return;
+  const restore = +$('#ytVol').value;
+  fadeTo('yt', () => S.yt.getVolume(), v => S.yt.setVolume(v), 0, ms, () => {
+    S.yt.pauseVideo(); S.yt.setVolume(restore);
+  });
+}
+function fadeFX(ms = 2000) {
+  if (fx.paused) return;
+  const restore = +$('#fxVol').value / 100;
+  fadeTo('fx', () => fx.volume, v => { fx.volume = Math.max(0, Math.min(1, v)); }, 0, ms, () => {
+    fx.pause();
+    try { fx.currentTime = parseTime($('#fxStart').value); } catch (_) {}
+    fx.volume = restore;
+  });
+}
+function fadeAll(ms = 2000) { fadeYT(ms); fadeFX(ms); }
+
+/* ------------------------------------------------------------ audio outputs
+   setSinkId lets us send the projector video's audio to a different physical
+   output than everything else — one cable to the music channel, one to the
+   video channel. It works only on elements we own. It cannot be applied to the
+   YouTube player, because that lives inside a cross-origin iframe.            */
+async function audioOutputSheet() {
+  let devices = [];
+  try {
+    devices = (await navigator.mediaDevices.enumerateDevices())
+      .filter(d => d.kind === 'audiooutput');
+  } catch (_) {}
+
+  const unlabeled = devices.some(d => !d.label);
+  const supported = 'setSinkId' in HTMLMediaElement.prototype;
+
+  openSheet(`
+    <h3>Audio outputs</h3>
+    <div class="sub">Everything plays through your Mac's default output unless you route
+      the projector video elsewhere. One computer means one cable is usually enough.</div>
+    ${supported ? '' : `<div class="field" style="color:var(--amber)">This browser does not
+      support per-element output routing. Use Chrome or Edge.</div>`}
+    <div class="field">
+      <label>Program video output</label>
+      <select id="sinkSel" ${supported ? '' : 'disabled'}>
+        <option value="">System default (same cable as the music)</option>
+        ${devices.map(d => `<option value="${escapeHtml(d.deviceId)}" ${d.deviceId === S.sinkId ? 'selected' : ''}>
+            ${escapeHtml(d.label || 'Output ' + d.deviceId.slice(0, 6))}</option>`).join('')}
+      </select>
+    </div>
+    ${unlabeled ? `<div class="field"><button id="revealBtn">Show device names</button>
+      <div style="color:var(--faint);font-size:12px;margin-top:6px">Browsers hide output
+      device names until the page has been granted microphone access once. Nothing is
+      recorded — the permission is only what unlocks the labels.</div></div>` : ''}
+    <div class="field" style="color:var(--dim);font-size:12.5px;line-height:1.6">
+      Deck A (YouTube) always follows the system default output — its audio belongs to a
+      cross-origin iframe that no page can re-route. To split music and video across two
+      cables, set the Mac's default output to your music channel and point the program
+      video at the second interface here.
+    </div>
+    <div class="sheetFoot">
+      <button data-close>Cancel</button>
+      <button class="primary" id="sinkSave">Apply</button>
+    </div>`);
+
+  const reveal = $('#revealBtn');
+  if (reveal) reveal.onclick = async () => {
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+      st.getTracks().forEach(t => t.stop());
+      closeSheet(); audioOutputSheet();
+    } catch (_) { toast('Microphone permission denied — device names stay hidden.', 3600); }
+  };
+
+  $('#sinkSave').onclick = () => {
+    S.sinkId = $('#sinkSel').value;
+    if (outAlive()) {
+      const v = S.outDoc.getElementById('vid');
+      if (S.sinkId && v.setSinkId) v.setSinkId(S.sinkId).catch(() => toast('Could not switch that output.'));
+    }
+    persist(); closeSheet();
+    toast(S.sinkId ? 'Program video routed to the selected output.' : 'Program video on system default.');
+  };
+}
+
+/* ------------------------------------------------------------------ modals */
+function openSheet(html) { $('#sheet').innerHTML = html; $('#modal').hidden = false; }
+function closeSheet() { $('#modal').hidden = true; $('#sheet').innerHTML = ''; }
+$('#modal').addEventListener('click', e => {
+  if (e.target.id === 'modal' || e.target.hasAttribute('data-close')) closeSheet();
+});
+
+function cueSheet(cue, onSave) {
+  const isMedia = cue.type === 'image' || cue.type === 'video';
+  openSheet(`
+    <h3>${KIND[cue.type].label} cue</h3>
+    <div class="sub">Cue ${S.cues.indexOf(cue) + 1 || 'new'}</div>
+    <div class="field"><label>Name in the cue list</label>
+      <input id="cName" value="${escapeHtml(cue.name)}"></div>
+    ${cue.type === 'text' ? `
+      <div class="field"><label>Headline</label>
+        <textarea id="cTitle" rows="2">${escapeHtml(cue.title || '')}</textarea></div>
+      <div class="field"><label>Sub-line (optional)</label>
+        <textarea id="cSub" rows="2">${escapeHtml(cue.sub || '')}</textarea></div>` : ''}
+    ${isMedia ? `<div class="field"><label>File</label>
+      <div class="row"><button id="cPick">Choose file…</button>
+      <div class="now" id="cFile">${escapeHtml(cue.file || 'none')}</div></div></div>` : ''}
+    ${cue.type === 'video' ? `<div class="field">
+      <label class="check"><input type="checkbox" id="cLoop" ${cue.loop ? 'checked' : ''}> Loop this video</label></div>` : ''}
+    <div class="field">
+      <label class="check"><input type="checkbox" id="cDuck" ${cue.duck ? 'checked' : ''}>
+        Fade the music decks out when this cue goes live</label></div>
+    <div class="sheetFoot">
+      <button data-close>Cancel</button>
+      <button class="primary" id="cSave">Save</button>
+    </div>`);
+
+  const pick = $('#cPick');
+  if (pick) pick.onclick = async () => {
+    const f = await pickFile(cue.type === 'image' ? 'image/*' : 'video/*');
+    if (!f) return;
+    cue.file = registerFile(f);
+    $('#cFile').textContent = f.name;
+    if (!$('#cName').value.trim()) $('#cName').value = f.name.replace(/\.[^.]+$/, '');
+  };
+
+  $('#cSave').onclick = () => {
+    cue.name = $('#cName').value.trim() || KIND[cue.type].label;
+    if (cue.type === 'text') { cue.title = $('#cTitle').value; cue.sub = $('#cSub').value; }
+    if ($('#cLoop')) cue.loop = $('#cLoop').checked;
+    cue.duck = $('#cDuck').checked;
+    closeSheet(); onSave();
+  };
+}
+
+function helpSheet() {
+  openSheet(`
+    <h3>Running the show</h3>
+    <div class="sub">Everything below works from the control window or the output window.</div>
+    <div class="keys">
+      <div><kbd>Space</kbd> / <kbd>Enter</kbd></div><div>GO — take Preview to the projector</div>
+      <div><kbd>↑</kbd> <kbd>↓</kbd></div><div>Move the Preview selection (audience sees nothing)</div>
+      <div><kbd>B</kbd></div><div>Blackout on / off</div>
+      <div><kbd>F</kbd></div><div>Fullscreen the output window (press it there)</div>
+      <div><kbd>F8</kbd></div><div>Fade every audio deck out</div>
+      <div><kbd>1</kbd>–<kbd>9</kbd></div><div>Jump the Preview to that cue number</div>
+      <div><kbd>Esc</kbd></div><div>Close this panel</div>
+    </div>
+    <div class="sub" style="margin:18px 0 0">
+      <b>Before the doors open:</b> open the output window, drag it to the projector,
+      press F, then link your media folder and play one video all the way through so the
+      browser has decoded it. Test the blackout. Check the audio cable with the music
+      deck, not with a system sound.
+    </div>
+    <div class="sheetFoot"><button class="primary" data-close>Got it</button></div>`);
+}
+
+/* -------------------------------------------------------------- persistence
+   Cues store file NAMES, not file contents — a browser cannot re-open a local
+   file without the user picking it. "Link Media Folder…" re-attaches an entire
+   show's media in one gesture at load-in.                                     */
+function showJSON() {
+  return JSON.stringify({
+    version: 1,
+    cues: S.cues.map(c => ({ ...c })),
+    sinkId: S.sinkId,
+  }, null, 2);
+}
+
+function persist() {
+  try { localStorage.setItem('showrunner.show', showJSON()); } catch (_) {}
+}
+
+function restore() {
+  try {
+    const raw = localStorage.getItem('showrunner.show');
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    S.cues = Array.isArray(d.cues) ? d.cues : [];
+    S.sinkId = d.sinkId || '';
+    if (S.cues.length) S.preview = 0;
+  } catch (_) {}
+}
+
+function saveShow() {
+  const blob = new Blob([showJSON()], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'show.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+async function loadShow() {
+  const f = await pickFile('application/json,.json');
+  if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    S.cues = Array.isArray(d.cues) ? d.cues : [];
+    S.sinkId = d.sinkId || '';
+    S.preview = S.cues.length ? 0 : -1;
+    S.program = -1;
+    renderCues(); paintPreview(); paintProgram(); persist();
+    const missing = S.cues.filter(c => (c.type === 'image' || c.type === 'video') && !S.files.has(c.file)).length;
+    toast(missing ? `Show loaded. ${missing} cue(s) still need media — use “Link Media Folder…”.`
+                  : 'Show loaded.', 4200);
+  } catch (_) { toast('That file is not a ShowRunner show.'); }
+}
+
+function linkFolder() {
+  const i = document.createElement('input');
+  i.type = 'file'; i.multiple = true;
+  i.webkitdirectory = true;
+  i.onchange = () => {
+    let n = 0;
+    for (const f of i.files) { S.files.set(f.name, f); n++; }
+    S.urls.clear();
+    renderCues(); paintPreview(); paintProgram();
+    toast(`Linked ${n} file${n === 1 ? '' : 's'}.`);
+  };
+  i.click();
+}
+
+/* ------------------------------------------------------------------ wiring */
+$('#openOutBtn').onclick = openOutput;
+$('#fsBtn').onclick = () => {
+  if (!outAlive()) return;
+  S.out.focus();
+  toast('Press F in the output window to go fullscreen.', 3600);
+};
+$('#blackoutBtn').onclick = () => setBlackout(!S.blackout);
+$('#goBtn').onclick = go;
+$('#pgClearBtn').onclick = clearProgram;
+$('#pvNextBtn').onclick = () => {
+  if (S.preview < S.cues.length - 1) { S.preview++; paintPreview(); renderCues(); }
+};
+$('#helpBtn').onclick = helpSheet;
+$('#saveBtn').onclick = saveShow;
+$('#loadBtn').onclick = loadShow;
+$('#folderBtn').onclick = linkFolder;
+$('#audioOutBtn').onclick = audioOutputSheet;
+$('#panicBtn').onclick = () => { fadeAll(1500); toast('Fading all audio.'); };
+
+$$('[data-add]').forEach(b => b.onclick = async () => {
+  const type = b.dataset.add;
+  const cue = { id: uid(), type, name: KIND[type].label, duck: type === 'video' };
+
+  if (type === 'image' || type === 'video') {
+    const f = await pickFile(type === 'image' ? 'image/*' : 'video/*');
+    if (!f) return;
+    cue.file = registerFile(f);
+    cue.name = f.name.replace(/\.[^.]+$/, '');
+    addCue(cue);
+  } else if (type === 'text') {
+    cue.title = ''; cue.sub = '';
+    cueSheet(cue, () => addCue(cue));
+  } else {
+    cue.name = 'Black';
+    addCue(cue);
+  }
+});
+
+$('#editCueBtn').onclick = () => {
+  const c = S.cues[S.preview];
+  if (!c) return;
+  cueSheet(c, () => { renderCues(); paintPreview(); if (S.program === S.preview) paintProgram(); persist(); });
+};
+$('#delBtn').onclick = () => {
+  if (S.preview < 0) return;
+  S.cues.splice(S.preview, 1);
+  if (S.program === S.preview) clearProgram();
+  else if (S.program > S.preview) S.program--;
+  if (S.preview >= S.cues.length) S.preview = S.cues.length - 1;
+  renderCues(); paintPreview(); persist();
+};
+const move = dir => {
+  const i = S.preview, j = i + dir;
+  if (i < 0 || j < 0 || j >= S.cues.length) return;
+  [S.cues[i], S.cues[j]] = [S.cues[j], S.cues[i]];
+  if (S.program === i) S.program = j; else if (S.program === j) S.program = i;
+  S.preview = j;
+  renderCues(); persist();
+};
+$('#upBtn').onclick = () => move(-1);
+$('#downBtn').onclick = () => move(1);
+
+/* deck A */
+$('#ytLoad').onclick = () => {
+  const p = ytParse($('#ytUrl').value);
+  if (!p.video && !p.list) { toast('That does not look like a YouTube link, ID or playlist.'); return; }
+
+  // Reading the link is local work. Do it before the readiness check, so a link
+  // pasted a moment too early doesn't silently lose its start time.
+  if (p.start && !$('#ytStart').value.trim()) $('#ytStart').value = fmtTime(p.start);
+  const start = parseTime($('#ytStart').value) || p.start || 0;
+
+  if (!S.ytReady) { toast('YouTube player is still starting up — press Load again in a moment.'); return; }
+
+  if (p.list) {
+    // Cue, don't load: the deck must not make noise until you press play.
+    S.yt.cuePlaylist({ list: p.list, listType: 'playlist', index: 0, startSeconds: start });
+    S.ytList = true;
+    $('#ytNow').textContent = 'playlist cued' + (start ? ' · from ' + fmtTime(start) : '');
+  } else {
+    S.yt.cueVideoById({ videoId: p.video, startSeconds: start });
+    S.ytList = false;
+    $('#ytNow').textContent = 'cued' + (start ? ' · from ' + fmtTime(start) : '');
+  }
+  ytTransport();
+};
+$('#ytPlay').onclick  = () => S.ytReady && S.yt.playVideo();
+$('#ytPause').onclick = () => S.ytReady && S.yt.pauseVideo();
+$('#ytPrev').onclick  = () => S.ytReady && S.yt.previousVideo();
+$('#ytNext').onclick  = () => S.ytReady && S.yt.nextVideo();
+$('#ytFade').onclick  = () => fadeYT(2500);
+
+/** Reflect playlist position, and enable the skip buttons only for playlists. */
+function ytTransport() {
+  const on = !!S.ytList;
+  $('#ytPrev').disabled = !on;
+  $('#ytNext').disabled = !on;
+  let txt = '';
+  if (on && S.ytReady) {
+    try {
+      const list = S.yt.getPlaylist() || [];
+      if (list.length) txt = (S.yt.getPlaylistIndex() + 1) + '/' + list.length;
+    } catch (_) {}
+  }
+  $('#ytTrk').textContent = txt;
+}
+$('#ytVol').oninput = e => {
+  $('#ytVolTxt').textContent = e.target.value;
+  if (S.ytReady) S.yt.setVolume(+e.target.value);
+};
+
+/* deck B */
+const fxStart = () => parseTime($('#fxStart').value);
+
+/** Seek safely — a media element throws if it has no metadata yet. */
+function fxSeek(sec) {
+  if (fx.readyState === 0) {
+    fx.addEventListener('loadedmetadata', () => fxSeek(sec), { once: true });
+    return;
+  }
+  try { fx.currentTime = Math.min(sec, (fx.duration || Infinity) - 0.05); } catch (_) {}
+}
+
+$('#fxPick').onclick = async () => {
+  const f = await pickFile('audio/*');
+  if (!f) return;
+  fx.src = URL.createObjectURL(f);
+  $('#fxNow').textContent = f.name;
+  fxSeek(fxStart());
+};
+$('#fxPlay').onclick = () => {
+  if (!fx.src) return;
+  // Parked at the top? Drop the needle on the cue point instead of the file start.
+  if (fx.currentTime < 0.05 || fx.ended) fxSeek(fxStart());
+  fx.play().catch(() => toast('Could not play that file.'));
+};
+$('#fxPause').onclick = () => fx.pause();
+$('#fxStop').onclick  = () => { fx.pause(); fxSeek(fxStart()); };
+$('#fxStart').onchange = () => { if (fx.src && fx.paused) fxSeek(fxStart()); };
+$('#fxFade').onclick  = () => fadeFX(2500);
+$('#fxVol').oninput = e => {
+  $('#fxVolTxt').textContent = e.target.value;
+  fx.volume = +e.target.value / 100;
+};
+fx.volume = +$('#fxVol').value / 100;
+
+/* ---------------------------------------------------------------- keyboard */
+function srKey(e) {
+  if (!$('#modal').hidden) { if (e.key === 'Escape') closeSheet(); return; }
+  const t = e.target;
+  if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+
+  switch (e.key) {
+    case ' ': case 'Enter':      e.preventDefault && e.preventDefault(); go(); break;
+    case 'ArrowDown': case 'j':  e.preventDefault && e.preventDefault();
+      if (S.preview < S.cues.length - 1) { S.preview++; paintPreview(); renderCues(); } break;
+    case 'ArrowUp': case 'k':    e.preventDefault && e.preventDefault();
+      if (S.preview > 0) { S.preview--; paintPreview(); renderCues(); } break;
+    case 'b': case 'B':          setBlackout(!S.blackout); break;
+    case 'F8':                   e.preventDefault && e.preventDefault(); fadeAll(1500); break;
+    default:
+      if (/^[1-9]$/.test(e.key)) {
+        const i = +e.key - 1;
+        if (i < S.cues.length) { S.preview = i; paintPreview(); renderCues(); }
+      }
+  }
+}
+window.srKey = srKey;                 // the output window forwards its keys here
+document.addEventListener('keydown', srKey);
+
+/* Guard against closing the laptop lid on a live show by accident. */
+window.addEventListener('beforeunload', e => {
+  if (S.cues.length) { e.preventDefault(); e.returnValue = ''; }
+});
+
+/* -------------------------------------------------------------------- boot */
+setInterval(() => {
+  $('#clock').textContent = new Date().toLocaleTimeString([], { hour12: false });
+}, 1000);
+
+restore();
+renderCues();
+paintPreview();
+paintProgram();
+loadYT();
+</script>
+</body>
+</html>
