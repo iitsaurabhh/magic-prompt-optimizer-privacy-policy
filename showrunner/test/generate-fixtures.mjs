@@ -50,5 +50,24 @@ const out = await p.evaluate(async () => {
 writeFileSync(process.argv[2] + '/media/slide-one.png',
   Buffer.from(out.png.split(',')[1], 'base64'));
 writeFileSync(process.argv[2] + '/media/entry-video.webm', Buffer.from(out.webm));
+
+// ~10s of tone, for the Deck B cue-point tests
+const audio = await p.evaluate(async () => {
+  const ac = new AudioContext();
+  const osc = ac.createOscillator(); osc.frequency.value = 330;
+  const dst = ac.createMediaStreamDestination();
+  osc.connect(dst); osc.start();
+  const chunks = [];
+  const rec = new MediaRecorder(dst.stream, { mimeType: 'audio/webm' });
+  rec.ondataavailable = e => chunks.push(e.data);
+  rec.start();
+  await new Promise(r => setTimeout(r, 10000));
+  rec.stop();
+  await new Promise(r => rec.onstop = r);
+  osc.stop();
+  return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+});
+writeFileSync(process.argv[2] + '/media/entry-track.webm', Buffer.from(audio));
+
 await b.close();
 console.log('generated');

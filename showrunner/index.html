@@ -117,7 +117,7 @@
 
   /* ---------- audio ---------- */
   footer{background:var(--panel);border-top:1px solid var(--line);flex-shrink:0;
-    display:grid;grid-template-columns:1fr 1fr 190px}
+    display:grid;grid-template-columns:1.25fr 1fr 190px}
   .strip{padding:11px 14px;border-right:1px solid var(--line);min-width:0}
   .strip:last-child{border-right:none}
   .stripHead{display:flex;align-items:center;gap:8px;margin-bottom:9px}
@@ -134,6 +134,8 @@
   .fader::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:22px;border-radius:4px;
     border:1px solid #67738a}
   .vol{width:34px;text-align:right;font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--dim)}
+  .tc{width:76px;flex-shrink:0;text-align:center;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+  .trk{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--faint);flex-shrink:0}
   .strip button{padding:6px 11px;font-size:13px}
   #ytHost{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;top:0}
 
@@ -220,15 +222,19 @@
 
 <footer>
   <div class="strip">
-    <div class="stripHead"><span class="lamp" id="ytLamp"></span><h3>Deck A — YouTube (audio only, never projected)</h3></div>
+    <div class="stripHead"><span class="lamp" id="ytLamp"></span><h3>Deck A — YouTube video or playlist (audio only, never projected)</h3></div>
     <div class="row">
-      <input id="ytUrl" placeholder="Paste a YouTube link or video ID, then press Load">
+      <input id="ytUrl" placeholder="Paste a YouTube video or playlist link">
+      <input id="ytStart" class="tc" placeholder="0:00" title="Start at — mm:ss">
       <button id="ytLoad">Load</button>
     </div>
     <div class="row">
+      <button id="ytPrev" title="Previous track" disabled>⏮</button>
       <button id="ytPlay">▶︎</button>
       <button id="ytPause">❚❚</button>
+      <button id="ytNext" title="Next track" disabled>⏭</button>
       <button id="ytFade">Fade Out</button>
+      <span class="trk" id="ytTrk"></span>
       <div class="now" id="ytNow">nothing loaded</div>
     </div>
     <div class="row">
@@ -242,6 +248,7 @@
     <div class="stripHead"><span class="lamp" id="fxLamp"></span><h3>Deck B — Local audio file</h3></div>
     <div class="row">
       <button id="fxPick">Choose audio file…</button>
+      <input id="fxStart" class="tc" placeholder="0:00" title="Start at — mm:ss">
       <div class="now" id="fxNow">nothing loaded</div>
     </div>
     <div class="row">
@@ -635,16 +642,59 @@ function initYT() {
           const d = S.yt.getVideoData();
           if (d && d.title) $('#ytNow').textContent = d.title;
         }
+        ytTransport();
       },
       onError: () => toast('YouTube refused this video (embedding disabled, private, or region-locked).', 5000),
     },
   });
 }
-function ytId(raw) {
+/** Read "13", "0:13", "1:02:30", "1m13s" or "13s" as seconds. */
+function parseTime(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 0;
+  const hms = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+  if (hms && (hms[1] || hms[2] || hms[3])) {
+    return (+(hms[1] || 0)) * 3600 + (+(hms[2] || 0)) * 60 + (+(hms[3] || 0));
+  }
+  const parts = s.split(':').map(Number);
+  if (parts.some(n => !Number.isFinite(n))) return 0;
+  return parts.reduce((a, b) => a * 60 + b, 0);
+}
+
+function fmtTime(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const m = Math.floor(sec / 60), r = sec % 60;
+  return m + ':' + String(r).padStart(2, '0');
+}
+
+/** Pull a video id, a playlist id and a start offset out of anything YouTube. */
+function ytParse(raw) {
   const s = (raw || '').trim();
-  if (/^[\w-]{11}$/.test(s)) return s;
-  const m = s.match(/(?:v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/);
-  return m ? m[1] : null;
+  const out = { video: null, list: null, start: 0 };
+  if (!s) return out;
+  if (/^[\w-]{11}$/.test(s)) { out.video = s; return out; }
+
+  let u = null;
+  try { u = new URL(/^https?:/i.test(s) ? s : 'https://' + s); } catch (_) {}
+
+  if (u) {
+    out.list  = u.searchParams.get('list');
+    out.video = u.searchParams.get('v');
+    if (!out.video) {
+      const m = u.pathname.match(/\/(?:embed|shorts|live|v)\/([\w-]{11})/)
+             || (/youtu\.be$/i.test(u.hostname) && u.pathname.match(/\/([\w-]{11})/));
+      if (m) out.video = m[1];
+    }
+    const t = u.searchParams.get('t') || u.searchParams.get('start')
+           || (u.hash.match(/[#&]t=([\dhms:]+)/i) || [])[1];
+    if (t) out.start = parseTime(t);
+  } else {
+    const v = s.match(/(?:v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/);
+    if (v) out.video = v[1];
+    const l = s.match(/[?&]list=([\w-]+)/);
+    if (l) out.list = l[1];
+  }
+  return out;
 }
 
 /* ---------------------------------------------------------- audio: local fx */
@@ -678,7 +728,9 @@ function fadeFX(ms = 2000) {
   if (fx.paused) return;
   const restore = +$('#fxVol').value / 100;
   fadeTo('fx', () => fx.volume, v => { fx.volume = Math.max(0, Math.min(1, v)); }, 0, ms, () => {
-    fx.pause(); fx.currentTime = 0; fx.volume = restore;
+    fx.pause();
+    try { fx.currentTime = parseTime($('#fxStart').value); } catch (_) {}
+    fx.volume = restore;
   });
 }
 function fadeAll(ms = 2000) { fadeYT(ms); fadeFX(ms); }
@@ -950,30 +1002,81 @@ $('#downBtn').onclick = () => move(1);
 
 /* deck A */
 $('#ytLoad').onclick = () => {
-  const id = ytId($('#ytUrl').value);
-  if (!id) { toast('That does not look like a YouTube link or ID.'); return; }
-  if (!S.ytReady) { toast('YouTube player is still starting up — try again in a moment.'); return; }
-  S.yt.cueVideoById(id);
-  $('#ytNow').textContent = 'cued · ' + id;
+  const p = ytParse($('#ytUrl').value);
+  if (!p.video && !p.list) { toast('That does not look like a YouTube link, ID or playlist.'); return; }
+
+  // Reading the link is local work. Do it before the readiness check, so a link
+  // pasted a moment too early doesn't silently lose its start time.
+  if (p.start && !$('#ytStart').value.trim()) $('#ytStart').value = fmtTime(p.start);
+  const start = parseTime($('#ytStart').value) || p.start || 0;
+
+  if (!S.ytReady) { toast('YouTube player is still starting up — press Load again in a moment.'); return; }
+
+  if (p.list) {
+    // Cue, don't load: the deck must not make noise until you press play.
+    S.yt.cuePlaylist({ list: p.list, listType: 'playlist', index: 0, startSeconds: start });
+    S.ytList = true;
+    $('#ytNow').textContent = 'playlist cued' + (start ? ' · from ' + fmtTime(start) : '');
+  } else {
+    S.yt.cueVideoById({ videoId: p.video, startSeconds: start });
+    S.ytList = false;
+    $('#ytNow').textContent = 'cued' + (start ? ' · from ' + fmtTime(start) : '');
+  }
+  ytTransport();
 };
 $('#ytPlay').onclick  = () => S.ytReady && S.yt.playVideo();
 $('#ytPause').onclick = () => S.ytReady && S.yt.pauseVideo();
+$('#ytPrev').onclick  = () => S.ytReady && S.yt.previousVideo();
+$('#ytNext').onclick  = () => S.ytReady && S.yt.nextVideo();
 $('#ytFade').onclick  = () => fadeYT(2500);
+
+/** Reflect playlist position, and enable the skip buttons only for playlists. */
+function ytTransport() {
+  const on = !!S.ytList;
+  $('#ytPrev').disabled = !on;
+  $('#ytNext').disabled = !on;
+  let txt = '';
+  if (on && S.ytReady) {
+    try {
+      const list = S.yt.getPlaylist() || [];
+      if (list.length) txt = (S.yt.getPlaylistIndex() + 1) + '/' + list.length;
+    } catch (_) {}
+  }
+  $('#ytTrk').textContent = txt;
+}
 $('#ytVol').oninput = e => {
   $('#ytVolTxt').textContent = e.target.value;
   if (S.ytReady) S.yt.setVolume(+e.target.value);
 };
 
 /* deck B */
+const fxStart = () => parseTime($('#fxStart').value);
+
+/** Seek safely — a media element throws if it has no metadata yet. */
+function fxSeek(sec) {
+  if (fx.readyState === 0) {
+    fx.addEventListener('loadedmetadata', () => fxSeek(sec), { once: true });
+    return;
+  }
+  try { fx.currentTime = Math.min(sec, (fx.duration || Infinity) - 0.05); } catch (_) {}
+}
+
 $('#fxPick').onclick = async () => {
   const f = await pickFile('audio/*');
   if (!f) return;
   fx.src = URL.createObjectURL(f);
   $('#fxNow').textContent = f.name;
+  fxSeek(fxStart());
 };
-$('#fxPlay').onclick  = () => fx.src && fx.play().catch(() => toast('Could not play that file.'));
+$('#fxPlay').onclick = () => {
+  if (!fx.src) return;
+  // Parked at the top? Drop the needle on the cue point instead of the file start.
+  if (fx.currentTime < 0.05 || fx.ended) fxSeek(fxStart());
+  fx.play().catch(() => toast('Could not play that file.'));
+};
 $('#fxPause').onclick = () => fx.pause();
-$('#fxStop').onclick  = () => { fx.pause(); fx.currentTime = 0; };
+$('#fxStop').onclick  = () => { fx.pause(); fxSeek(fxStart()); };
+$('#fxStart').onchange = () => { if (fx.src && fx.paused) fxSeek(fxStart()); };
 $('#fxFade').onclick  = () => fadeFX(2500);
 $('#fxVol').oninput = e => {
   $('#fxVolTxt').textContent = e.target.value;

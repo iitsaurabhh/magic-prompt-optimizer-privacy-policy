@@ -73,6 +73,84 @@ want during a changeover.
 
 ---
 
+## The music side: Spotify, playlists, and start times
+
+**Spotify cannot be built into this, and you should not want it to be.**
+
+Two separate reasons, both hard:
+
+1. *Technically.* Spotify's embed plays 30-second previews. Full playback needs the
+   Web Playback SDK, which requires Premium, an OAuth login flow and a registered
+   app — and it still can't be driven reliably enough to trust at 8pm.
+2. *Contractually.* Spotify's terms cover personal listening, not public
+   performance. Playing it at a ticketed show is outside what that account allows;
+   Spotify sells a separate product for venues. This isn't a technicality — it's
+   why no professional playback tool integrates it either.
+
+**But your instinct was right — you just aimed it at the wrong screen.**
+
+A half-and-half layout can't work on the *projected* screen. On your *laptop*
+screen it's simply window management, and it is exactly the right answer:
+
+```
+                MacBook screen                          Projector
+ ┌─────────────────────┬─────────────────────┐      ┌──────────────┐
+ │  Spotify / YouTube  │  ShowRunner CONTROL │      │              │
+ │  in a real browser  │                     │──▶   │ current cue  │
+ │  or the desktop app │  cue list, preview, │      │ only         │
+ │                     │  blackout, video    │      │              │
+ │  all three playlists│                     │      │              │
+ └─────────────────────┴─────────────────────┘      └──────────────┘
+```
+
+The control window is never projected, so anything you put beside it is equally
+private. Put the real Spotify app on the left — house playlist, entry playlist,
+exit playlist, search, everything Spotify does — and ShowRunner on the right.
+macOS Split View, or just two windows side by side.
+
+Nothing needs integrating. All audio leaves through the Mac's single output, so
+it's still one cable.
+
+### What this means per playlist
+
+| | Where it lives | Why |
+| --- | --- | --- |
+| **House music** | Real Spotify window | Runs 40 minutes unattended. Precision irrelevant. |
+| **Exit music** | Real Spotify window | Same. Hit play and walk away. |
+| **Entry music** | **Deck B, as a local file** | Must start on a mark, at an exact point, and hand off to a video. |
+
+That last row is the one that matters, and it's why Deck B now has a **start
+time** box. Type `0:13` and the deck parks there — play, stop and fade-out all
+return to that point, not to zero. The artist who says "it starts from the 13th
+second" is handled: you set it once at soundcheck and never think about it again.
+
+### The one real gap
+
+ShowRunner's **DUCK** (auto-fade the music when a video cue goes live) can only
+fade decks it owns. It cannot fade the Spotify app — no web page can reach
+another application's audio. So:
+
+- Entry music on **Deck B** → DUCK works, the handoff is one keystroke.
+- House or exit music in Spotify → fade it on the mixer, or just pause Spotify.
+  Neither is time-critical.
+
+This is the concrete reason to put the entry track in as a file. It's also what
+every professional playback rig does, for the same reason.
+
+### YouTube playlists
+
+Deck A now takes playlist links as well as single videos. Paste
+`youtube.com/playlist?list=…` (or a watch URL carrying `&list=`) and the ⏮ / ⏭
+buttons walk the tracks, with the position shown next to them. A `&t=` in the
+link pre-fills the start box automatically.
+
+Caveats worth knowing before you rely on it: auto-generated mixes (`RD…` lists)
+and private playlists don't load through the embed API, and any video whose
+uploader disabled embedding will refuse to play. Ads still apply. For the house
+playlist that's survivable; for the entry cue it isn't.
+
+---
+
 ## Set up before doors
 
 1. Plug in the projector. Set the Mac to **Extended Display**, not Mirroring —
@@ -106,8 +184,9 @@ Keys pressed in the output window are forwarded to the control window, so a
 stray click on the projector display doesn't lock you out mid-show.
 
 **The entry-song-into-video handoff**, which was the sequence that needed two
-machines: put the entry track on Deck A, tick **DUCK** on the video cue (it's on
-by default for video), and press GO when the artist hits the mark. The music
+machines: put the entry track on **Deck B** as a local file, set its start time
+(`0:13` if that's where the artist wants it), tick **DUCK** on the video cue
+(it's on by default for video), and press GO when they hit the mark. The music
 fades over 1.4 seconds while the video takes the screen. One machine, one
 keystroke.
 
@@ -166,7 +245,9 @@ navigate around at 7:55pm.
 
 ## Verified
 
-Both suites run against real Chromium via Playwright: 41 checks covering the
+Three suites run against real Chromium via Playwright: 68 checks covering the
 output window handshake, cue rendering for all four types, video playback and
 teardown on the projector, mirror sync, blackout behaviour under load, key
-forwarding, reordering, deletion and persistence.
+forwarding, reordering, deletion, persistence, timecode and YouTube-URL parsing
+(videos, playlists, `youtu.be`, shorts, `&t=` offsets), and Deck B cue-point
+behaviour across play, stop and fade.
